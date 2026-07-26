@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Market Weather — plain-language market forecast</title>
+<meta name="theme-color" content="#2a78d6">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="MarketWx">
+<style>
+  .viz-root {
+    color-scheme: light;
+    --surface-1: #fcfcfb; --page: #f9f9f7;
+    --ink-1: #0b0b0b; --ink-2: #52514e; --ink-3: #898781;
+    --grid: #e1e0d9; --axis: #c3c2b7; --ring: rgba(11,11,11,0.10);
+    --series-1: #2a78d6; --band: rgba(42,120,214,0.14);
+    --good: #0ca30c; --warning: #fab219; --serious: #ec835a; --critical: #d03b3b;
+    --good-text: #006300;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --surface-1: #1a1a19; --page: #0d0d0d;
+      --ink-1: #ffffff; --ink-2: #c3c2b7; --ink-3: #898781;
+      --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
+      --series-1: #3987e5; --band: rgba(57,135,229,0.20);
+      --good-text: #0ca30c;
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --surface-1: #1a1a19; --page: #0d0d0d;
+    --ink-1: #ffffff; --ink-2: #c3c2b7; --ink-3: #898781;
+    --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
+    --series-1: #3987e5; --band: rgba(57,135,229,0.20);
+    --good-text: #0ca30c;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .viz-root { background: var(--page); color: var(--ink-1); min-height: 100vh; padding: 24px 20px 48px; }
+  .wrap { max-width: 1060px; margin: 0 auto; }
+  header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+  h1 { font-size: 26px; font-weight: 700; }
+  h1 .sub { font-size: 14px; font-weight: 400; color: var(--ink-2); display: block; margin-top: 2px; }
+  .toggles { display: flex; gap: 8px; }
+  .tbtn { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--ring);
+          background: var(--surface-1); color: var(--ink-2); cursor: pointer; }
+  .tbtn:hover { color: var(--ink-1); }
+  .banner { margin: 18px 0; padding: 12px 16px; border: 1px solid var(--ring); border-radius: 10px;
+            background: var(--surface-1); color: var(--ink-2); font-size: 13.5px; line-height: 1.5; }
+  .banner b { color: var(--ink-1); }
+  .card { background: var(--surface-1); border: 1px solid var(--ring); border-radius: 14px; padding: 20px; }
+  .hero { margin-top: 6px; }
+  .hero-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .hero h2 { font-size: 19px; font-weight: 700; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600;
+           padding: 4px 10px; border-radius: 999px; border: 1.5px solid; }
+  .hero-sum { margin-top: 10px; font-size: 16px; color: var(--ink-2); line-height: 1.55; max-width: 70ch; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-top: 18px; }
+  .tile { border: 1px solid var(--ring); border-radius: 10px; padding: 12px 14px; }
+  .tile .lab { font-size: 12px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
+  .tile .val { font-size: 22px; font-weight: 700; margin-top: 4px; }
+  .tile .note { font-size: 12.5px; color: var(--ink-2); margin-top: 3px; }
+  .chart-box { margin-top: 20px; position: relative; }
+  .chart-title { font-size: 13.5px; color: var(--ink-2); margin-bottom: 6px; }
+  svg text { font-family: inherit; }
+  .tooltip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--ring);
+             border-radius: 8px; padding: 7px 10px; font-size: 12.5px; color: var(--ink-1);
+             box-shadow: 0 2px 10px rgba(0,0,0,.12); display: none; white-space: nowrap; }
+  .tooltip .d { color: var(--ink-3); font-size: 11.5px; }
+  .grid-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(238px, 1fr)); gap: 14px; margin-top: 26px; }
+  .scard { padding: 16px; }
+  .scard .top { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
+  .scard .nm { font-weight: 700; font-size: 15px; }
+  .scard .tk { color: var(--ink-3); font-size: 12px; }
+  .scard .sum { font-size: 13px; color: var(--ink-2); line-height: 1.45; margin-top: 8px; min-height: 56px; }
+  .scard .range { margin-top: 10px; font-size: 12.5px; color: var(--ink-2); }
+  .range-bar { position: relative; height: 6px; border-radius: 3px; background: var(--grid); margin-top: 6px; }
+  .range-fill { position: absolute; top: 0; height: 6px; border-radius: 3px; background: var(--band); }
+  .range-mid { position: absolute; top: -3px; width: 2.5px; height: 12px; border-radius: 2px; background: var(--series-1); }
+  .range-zero { position: absolute; top: -2px; width: 1px; height: 10px; background: var(--axis); }
+  section h3 { margin: 30px 0 4px; font-size: 17px; }
+  .sec-note { color: var(--ink-3); font-size: 13px; margin-bottom: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; background: var(--surface-1);
+          border: 1px solid var(--ring); border-radius: 12px; overflow: hidden; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--grid); }
+  th { color: var(--ink-3); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr:last-child td { border-bottom: none; }
+  .hidden { display: none !important; }
+  .searchrow { display: flex; gap: 8px; margin: 4px 0 14px; }
+  .searchrow input { flex: 1; max-width: 420px; font: inherit; font-size: 14px; padding: 9px 12px;
+    border-radius: 10px; border: 1px solid var(--ring); background: var(--surface-1); color: var(--ink-1); }
+  .searchrow input:focus { outline: 2px solid var(--series-1); outline-offset: 1px; }
+  .rm { position: absolute; top: 10px; right: 10px; border: none; background: none; color: var(--ink-3);
+        font-size: 16px; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
+  .rm:hover { color: var(--ink-1); background: var(--grid); }
+  .scard { position: relative; }
+  .legend { margin: 4px 0 16px; padding: 14px 16px; }
+  .legend-title { font-weight: 700; font-size: 13.5px; margin-bottom: 10px; }
+  .legend-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px 18px;
+                 font-size: 13px; color: var(--ink-2); line-height: 1.5; }
+  .legend-grid .badge { margin-right: 6px; font-size: 12px; }
+  .legend-foot { margin-top: 10px; font-size: 12.5px; color: var(--ink-3); }
+  .dir { margin-top: 10px; font-size: 13.5px; color: var(--ink-2); }
+  .dir b { font-weight: 700; }
+  footer { margin-top: 34px; color: var(--ink-3); font-size: 12.5px; line-height: 1.6; max-width: 80ch; }
+  details { margin-top: 22px; background: var(--surface-1); border: 1px solid var(--ring); border-radius: 12px; padding: 14px 18px; }
+  summary { cursor: pointer; font-weight: 600; font-size: 14.5px; }
+  details p { margin: 10px 0 0; font-size: 13.5px; color: var(--ink-2); line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="viz-root" id="root">
+<div class="wrap">
+  <header>
+    <h1>Market Weather
+      <span class="sub">A plain-language read of stock-market conditions — like a weather report, not a crystal ball</span>
+    </h1>
+    <div class="toggles">
+      <button class="tbtn" id="tableBtn">Table view</button>
+      <button class="tbtn" id="themeBtn">Dark / light</button>
+    </div>
+  </header>
+
+  <div class="banner" id="banner"></div>
+
+  <div class="card hero" id="hero"></div>
+
+  <section>
+    <h3>Big-name stocks</h3>
+    <div class="sec-note">Each card is one company, in the same weather language. The bar shows the model's 3-week range of likely outcomes.</div>
+    <div class="legend card">
+      <div class="legend-title">What the badges mean</div>
+      <div class="legend-grid">
+        <div><span class="badge" style="color:var(--good);border-color:var(--good)"><span aria-hidden="true">▲</span>Lean positive</span>
+          Prices have been trending <b>up</b> — odds tilt slightly toward more gains.</div>
+        <div><span class="badge" style="color:var(--serious);border-color:var(--serious)"><span aria-hidden="true">▼</span>Lean cautious</span>
+          Prices have been trending <b>down</b> — odds tilt slightly toward more weakness.</div>
+        <div><span class="badge" style="color:var(--warning);border-color:var(--warning)"><span aria-hidden="true">◆</span>Bounce watch</span>
+          Dropped unusually hard — drops this sharp often (not always) bounce back within weeks.</div>
+        <div><span class="badge" style="color:var(--ink-3);border-color:var(--ink-3)"><span aria-hidden="true">●</span>Neutral</span>
+          No clear direction right now.</div>
+      </div>
+      <div class="legend-foot">These are gentle leans, not guarantees — think 55/45 odds, not 90/10. No model predicts the market reliably.</div>
+    </div>
+    <div class="grid-cards" id="cards"></div>
+    <div id="tableWrap" class="hidden" style="margin-top:14px"></div>
+  </section>
+
+  <section>
+    <h3>Analyze any stock</h3>
+    <div class="sec-note">Pick any of the <span id="unCount"></span> S&amp;P 500 companies in this dataset. Your picks are saved in the page address — bookmark or share the URL to keep them.</div>
+    <div class="searchrow">
+      <input id="stockInput" list="tickerList" placeholder="Type a company name or ticker (e.g. NFLX, Disney...)" autocomplete="off">
+      <datalist id="tickerList"></datalist>
+      <button class="tbtn" id="addBtn">Add</button>
+    </div>
+    <div class="grid-cards" id="watchCards"></div>
+    <div class="sec-note hidden" id="watchEmpty" style="margin-top:10px">Nothing added yet — try searching for a company above.</div>
+  </section>
+
+  <details>
+    <summary>How this works (and what it can't do)</summary>
+    <p><b>Trend</b> comes from a Kalman filter — an engineering tool (used in GPS and rockets) that separates a signal from noise. Here it estimates the underlying direction of prices beneath the daily jitter.</p>
+    <p><b>Turbulence</b> compares recent day-to-day swings against the stock's own history. Calm means smaller swings than usual; stormy means bigger.</p>
+    <p><b>Unusual moves</b> flags when a price has dropped or jumped much further than it normally does in a couple of weeks. Historically, sharp drops often (not always) bounced back partially — that's why you may see "bounce watch."</p>
+    <p><b>The 3-week range</b> is the same Kalman model projected forward. The honest truth from our own testing: the middle of the range is a weak guess — the <i>width</i> of the range is the useful part. A wide range means high uncertainty.</p>
+    <p><b>What it can't do:</b> in rigorous backtesting, none of these signals reliably beat simply holding a broad index fund after trading costs. Markets are very efficient at the daily level. Treat this page as context and education, not as instructions to trade.</p>
+  </details>
+
+  <footer id="foot"></footer>
+</div>
+</div>
+
+<script>
+const DATA = /*__DATA__*/;
+
+const KIND = {
+  good:    { color: "var(--good)",    icon: "▲", contrastNote: "" },
+  bad:     { color: "var(--serious)", icon: "▼" },
+  watch:   { color: "var(--warning)", icon: "◆" },
+  neutral: { color: "var(--ink-3)",   icon: "●" },
+};
+const TREND_WORD = { rising: "Rising", falling: "Falling", flat: "Sideways" };
+const TURB_WORD = { calm: "Calm", normal: "Average", stormy: "Stormy" };
+
+const pct = v => (v > 0 ? "+" : "") + v + "%";
+function trendNote(s) {
+  const a = s.trend_ann_pct;
+  if (a > 30) return "climbing unusually fast right now";
+  if (a < -30) return "sliding unusually fast right now";
+  if (s.trend === "flat") return "no clear direction lately";
+  return `recent pace ≈ ${pct(a)} per year`;
+}
+function badge(lean, kind) {
+  const k = KIND[kind] || KIND.neutral;
+  return `<span class="badge" style="color:${k.color};border-color:${k.color}">
+    <span aria-hidden="true">${k.icon}</span>${lean}</span>`;
+}
+
+/* ---------------- banner + footer ---------------- */
+document.getElementById("banner").innerHTML =
+  `<b>Experimental & educational.</b> This page translates a signal-processing model into plain language. ` +
+  `It is <b>not financial advice</b>, and our own testing shows models like this do not reliably beat simply holding an index fund. ` +
+  `${DATA.data_note} Snapshot date: <b>${DATA.as_of}</b>.`;
+document.getElementById("foot").innerHTML =
+  `Built with a Kalman-filter / signal-processing engine. Prices: historical demo sample. ` +
+  `Nothing here is a recommendation to buy or sell any security. Past patterns do not guarantee future results.`;
+
+/* ---------------- hero ---------------- */
+const m = DATA.market;
+const hero = document.getElementById("hero");
+hero.innerHTML = `
+  <div class="hero-top">
+    <h2>The market overall</h2>
+    ${badge(m.lean, m.lean_kind)}
+  </div>
+  <div class="hero-sum">${m.summary}</div>
+  <div class="tiles">
+    <div class="tile"><div class="lab">Trend</div><div class="val">${TREND_WORD[m.trend]}</div>
+      <div class="note">${trendNote(m)}</div></div>
+    <div class="tile"><div class="lab">Turbulence</div><div class="val">${TURB_WORD[m.turbulence]}</div>
+      <div class="note">swings bigger than ${m.vol_pct}% of history</div></div>
+    <div class="tile"><div class="lab">3-week outlook</div><div class="val">${direction(m).i} ${pct(m.fc_mid)}</div>
+      <div class="note">${direction(m).w} · range ${pct(m.fc_lo)} to ${pct(m.fc_hi)}</div></div>
+    <div class="tile"><div class="lab">Confidence</div><div class="val">Low</div>
+      <div class="note">honest default for daily markets</div></div>
+  </div>
+  <div class="chart-box">
+    <div class="chart-title">Recent months (blue line) and the model's 3-week range of likely paths (shaded)</div>
+    <div id="mainChart"></div>
+    <div class="tooltip" id="tip"></div>
+  </div>`;
+
+/* ---------------- main chart (SVG) ---------------- */
+function mainChart() {
+  const W = 1000, H = 300, L = 46, R = 16, T = 12, B = 26;
+  const hist = m.spark, dates = m.spark_dates;
+  const last = hist[hist.length - 1];
+  const fc = m.fc_path;
+  const fcAbs = { mid: fc.mid.map(p => last * (1 + p / 100)),
+                  lo: fc.lo.map(p => last * (1 + p / 100)),
+                  hi: fc.hi.map(p => last * (1 + p / 100)) };
+  const nH = hist.length, nF = fcAbs.mid.length, n = nH + nF;
+  const all = hist.concat(fcAbs.lo, fcAbs.hi);
+  const ymin = Math.min(...all), ymax = Math.max(...all);
+  const pad = (ymax - ymin) * 0.06;
+  const y = v => T + (H - T - B) * (1 - (v - (ymin - pad)) / ((ymax + pad) - (ymin - pad)));
+  const x = i => L + (W - L - R) * i / (n - 1);
+
+  let grid = "", labels = "";
+  const steps = 4;
+  for (let g = 0; g <= steps; g++) {
+    const v = (ymin - pad) + ((ymax + pad) - (ymin - pad)) * g / steps;
+    grid += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)" stroke-width="1"/>`;
+    labels += `<text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--ink-3)" style="font-variant-numeric:tabular-nums">${v.toFixed(0)}</text>`;
+  }
+  // x labels: ~5 dates
+  for (let g = 0; g < 5; g++) {
+    const i = Math.round((nH - 1) * g / 4);
+    labels += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="var(--ink-3)">${dates[i].slice(0, 7)}</text>`;
+  }
+
+  const histPath = hist.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
+  const midPath = fcAbs.mid.map((v, i) => `${i ? "L" : "M"}${x(nH - 1 + i + 1).toFixed(1)},${y(v).toFixed(1)}`).join("");
+  let band = `M${x(nH)},${y(fcAbs.hi[0]).toFixed(1)}`;
+  fcAbs.hi.forEach((v, i) => band += `L${x(nH + i).toFixed(1)},${y(v).toFixed(1)}`);
+  for (let i = nF - 1; i >= 0; i--) band += `L${x(nH + i).toFixed(1)},${y(fcAbs.lo[i]).toFixed(1)}`;
+  band += "Z";
+
+  const sep = x(nH - 1);
+  document.getElementById("mainChart").innerHTML =
+  `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Market index recent history with three-week forecast range" id="mainSvg">
+    ${grid}${labels}
+    <line x1="${L}" x2="${W - R}" y1="${y(ymin - pad)}" y2="${y(ymin - pad)}" stroke="var(--axis)" stroke-width="1"/>
+    <line x1="${sep}" x2="${sep}" y1="${T}" y2="${H - B}" stroke="var(--grid)" stroke-width="1" stroke-dasharray="3 4"/>
+    <path d="${band}" fill="var(--band)"/>
+    <path d="${histPath}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round"/>
+    <path d="${midPath}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-dasharray="5 4" opacity="0.85"/>
+    <text x="${sep - 6}" y="${T + 12}" text-anchor="end" font-size="11.5" fill="var(--ink-2)">history</text>
+    <text x="${sep + 6}" y="${T + 12}" font-size="11.5" fill="var(--ink-2)">3-week range</text>
+    <line id="cross" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="var(--axis)" stroke-width="1" style="display:none"/>
+    <circle id="dot" r="4" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2" style="display:none"/>
+    <rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="transparent" id="hoverRect"/>
+  </svg>`;
+
+  const svg = document.getElementById("mainSvg");
+  const tip = document.getElementById("tip");
+  const cross = document.getElementById("cross");
+  const dot = document.getElementById("dot");
+  svg.addEventListener("mousemove", e => {
+    const r = svg.getBoundingClientRect();
+    const px = (e.clientX - r.left) * W / r.width;
+    let i = Math.round((px - L) / (W - L - R) * (n - 1));
+    i = Math.max(0, Math.min(n - 1, i));
+    const isF = i >= nH;
+    const v = isF ? fcAbs.mid[i - nH] : hist[i];
+    const dlab = isF ? `+${i - nH + 1} trading days` : dates[i];
+    cross.style.display = dot.style.display = "block";
+    cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i));
+    dot.setAttribute("cx", x(i)); dot.setAttribute("cy", y(v));
+    tip.style.display = "block";
+    const bx = document.getElementById("mainChart").getBoundingClientRect();
+    tip.style.left = Math.min(e.clientX - bx.left + 14, bx.width - 150) + "px";
+    tip.style.top = (e.clientY - bx.top - 14) + "px";
+    tip.innerHTML = `<div class="d">${dlab}${isF ? " (projected)" : ""}</div><b>${v.toFixed(1)}</b>` +
+      (isF ? `<div class="d">range ${fcAbs.lo[i - nH].toFixed(0)}–${fcAbs.hi[i - nH].toFixed(0)}</div>` : "");
+  });
+  svg.addEventListener("mouseleave", () => {
+    tip.style.display = "none"; cross.style.display = "none"; dot.style.display = "none";
+  });
+}
+mainChart();
+
+/* ---------------- stock cards ---------------- */
+function sparkSvg(vals) {
+  const W = 210, H = 46;
+  const mn = Math.min(...vals), mx = Math.max(...vals);
+  const y = v => 3 + (H - 6) * (1 - (v - mn) / ((mx - mn) || 1));
+  const x = i => (W) * i / (vals.length - 1);
+  const p = vals.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="46" aria-hidden="true">
+    <path d="${p}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round"/></svg>`;
+}
+
+function rangeBar(lo, mid, hi) {
+  const span = Math.max(Math.abs(lo), Math.abs(hi), 1) * 1.15;
+  const pct = v => 50 + 50 * v / span;
+  return `<div class="range">3-week range: <b style="color:var(--ink-1)">${lo}%</b> to <b style="color:var(--ink-1)">${hi > 0 ? "+" : ""}${hi}%</b>
+    <div class="range-bar">
+      <div class="range-zero" style="left:${pct(0)}%"></div>
+      <div class="range-fill" style="left:${pct(lo)}%;width:${pct(hi) - pct(lo)}%"></div>
+      <div class="range-mid" style="left:${pct(mid)}%"></div>
+    </div></div>`;
+}
+
+function direction(s) {
+  // plain up/down call: needs the forecast midpoint to clear ±2% to commit
+  if (s.fc_mid > 2)  return { w: "Up more likely",        i: "↑", c: "var(--good-text)" };
+  if (s.fc_mid < -2) return { w: "Down more likely",      i: "↓", c: "var(--critical)" };
+  return               { w: "Could go either way", i: "↔", c: "var(--ink-2)" };
+}
+function dirLine(s) {
+  const d = direction(s);
+  return `<div class="dir">Next 3 weeks: <b style="color:${d.c}">${d.i} ${d.w}</b></div>`;
+}
+function cardHtml(s, sym, removable) {
+  return `
+  <div class="card scard" data-sym="${sym}">
+    ${removable ? `<button class="rm" title="Remove ${sym}" aria-label="Remove ${sym}" data-rm="${sym}">✕</button>` : ""}
+    <div class="top">
+      <div><div class="nm">${s.company || s.name}</div><div class="tk">${sym} · $${s.last_price}</div></div>
+      ${badge(s.lean, s.lean_kind)}
+    </div>
+    ${sparkSvg(s.spark)}
+    <div class="sum">${s.summary}</div>
+    ${dirLine(s)}
+    ${rangeBar(s.fc_lo, s.fc_mid, s.fc_hi)}
+  </div>`;
+}
+document.getElementById("cards").innerHTML =
+  DATA.stocks.map(s => cardHtml(s, s.symbol, false)).join("");
+
+/* ---------------- any-stock search & watchlist ---------------- */
+const UNI = DATA.universe || {};
+const SYMS = Object.keys(UNI).sort();
+document.getElementById("unCount").textContent = SYMS.length;
+document.getElementById("tickerList").innerHTML =
+  SYMS.map(t => `<option value="${t}">${UNI[t].name}</option>`).join("");
+
+let watch = [];
+function readHash() {
+  const mtc = location.hash.match(/watch=([A-Za-z.,-]+)/);
+  watch = mtc ? mtc[1].toUpperCase().split(",").filter(t => UNI[t]) : [];
+}
+function writeHash() {
+  const h = watch.length ? "#watch=" + watch.join(",") : "";
+  history.replaceState(null, "", location.pathname + location.search + h);
+}
+function renderWatch() {
+  const box = document.getElementById("watchCards");
+  box.innerHTML = watch.map(t => cardHtml(UNI[t], t, true)).join("");
+  document.getElementById("watchEmpty").classList.toggle("hidden", watch.length > 0);
+  box.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => {
+    watch = watch.filter(t => t !== b.dataset.rm);
+    writeHash(); renderWatch();
+  });
+}
+function addStock() {
+  const inp = document.getElementById("stockInput");
+  let v = inp.value.trim().toUpperCase();
+  if (!UNI[v]) {
+    // try matching a company name
+    const hit = SYMS.find(t => UNI[t].name.toUpperCase().includes(v));
+    if (hit) v = hit;
+  }
+  if (UNI[v] && !watch.includes(v)) {
+    watch.push(v); writeHash(); renderWatch();
+    inp.value = "";
+  } else if (!UNI[v]) {
+    inp.value = "";
+    inp.placeholder = "Not in this dataset — try another ticker or name";
+  }
+}
+document.getElementById("addBtn").onclick = addStock;
+document.getElementById("stockInput").addEventListener("keydown", e => {
+  if (e.key === "Enter") addStock();
+});
+readHash(); renderWatch();
+
+/* ---------------- table view ---------------- */
+const rows = [["MARKET (equal-weight index)", DATA.market]].concat(DATA.stocks.map(s => [s.company + " (" + s.symbol + ")", s]));
+document.getElementById("tableWrap").innerHTML = `
+  <table>
+    <thead><tr><th>Name</th><th>Signal</th><th>Next 3 weeks</th><th>Trend</th><th>Turbulence</th>
+      <th class="num">Unusual-move score</th><th class="num">3-wk mid</th><th class="num">3-wk range</th></tr></thead>
+    <tbody>${rows.map(([nm, s]) => `<tr>
+      <td>${nm}</td><td>${s.lean}</td><td>${direction(s).i} ${direction(s).w}</td><td>${TREND_WORD[s.trend]}</td><td>${TURB_WORD[s.turbulence]}</td>
+      <td class="num">${s.z > 0 ? "+" : ""}${s.z}</td>
+      <td class="num">${s.fc_mid > 0 ? "+" : ""}${s.fc_mid}%</td>
+      <td class="num">${s.fc_lo}% … ${s.fc_hi > 0 ? "+" : ""}${s.fc_hi}%</td></tr>`).join("")}
+    </tbody></table>`;
+
+/* ---------------- toggles ---------------- */
+document.getElementById("tableBtn").onclick = () => {
+  document.getElementById("tableWrap").classList.toggle("hidden");
+  document.getElementById("cards").classList.toggle("hidden");
+};
+document.getElementById("themeBtn").onclick = () => {
+  const r = document.documentElement;
+  const cur = r.getAttribute("data-theme");
+  const next = cur === "dark" ? "light" : "dark";
+  r.setAttribute("data-theme", next);
+};
+
+/* ---------------- installable app (only when hosted) ---------------- */
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+</script>
+</body>
+</html>
